@@ -17,6 +17,8 @@ Route::middleware(['auth', 'verified'])->group(function () {
     Route::get('/agents/{type}/{id}', [WebDashboardController::class, 'agentProfile'])->name('agents.profile');
     Route::get('/tasks/{id}', [WebDashboardController::class, 'taskShow'])->name('tasks.show');
     Route::get('/escalations', [WebDashboardController::class, 'escalations'])->name('escalations.index');
+    Route::get('/settings', [WebDashboardController::class, 'settings'])->name('settings.edit');
+    Route::post('/settings', [WebDashboardController::class, 'updateSettings'])->name('settings.update');
 });
 
 Route::middleware('auth')->group(function () {

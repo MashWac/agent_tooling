@@ -54,6 +54,7 @@ Route::prefix('topics/{topic_id}/sub-agents')->group(function () {
 Route::prefix('sub-agents')->group(function () {
     Route::get('/{id}', [SubAgentController::class, 'show']);
     Route::put('/{id}', [SubAgentController::class, 'update']);
+    Route::delete('/{id}', [SubAgentController::class, 'destroy']);
 });
 
 // Tasks
@@ -78,3 +79,15 @@ Route::prefix('tasks')->group(function () {
 
 // Standalone Test Case update
 Route::put('/test-cases/{id}', [TaskTestCaseController::class, 'update']);
+
+Route::get('/available-tools', function() {
+    return response()->json(App\Models\AvailableTool::all());
+});
+
+Route::post('/available-tools', function(Illuminate\Http\Request $request) {
+    $validated = $request->validate([
+        'name' => 'required|string|unique:available_tools,name'
+    ]);
+    $tool = App\Models\AvailableTool::create($validated);
+    return response()->json($tool, 201);
+});

@@ -84,6 +84,16 @@ async function runPipeline() {
     }
 }
 
+async function deleteSubAgent(subAgentId) {
+    if (!confirm('Are you sure you want to delete this sub-agent?')) return;
+    try {
+        await axios.delete(`/api/sub-agents/${subAgentId}`);
+        router.reload();
+    } catch (err) {
+        alert('Failed to delete sub-agent: ' + (err.response?.data?.message || err.message));
+    }
+}
+
 async function deleteTopic() {
     if (!confirm('WARNING: This will permanently delete this topic swarm, including the Topic Agent, all specialist workers, task logs, test cases, and session summaries. This action cannot be undone. Are you sure you want to proceed?')) return;
     try {
@@ -234,7 +244,12 @@ function formatDate(dateStr) {
                     <div class="space-y-6">
                         <!-- Topic Agent config card -->
                         <div v-if="topicAgent" class="bg-white shadow-sm border border-gray-100 sm:rounded-xl p-6">
-                            <h3 class="text-lg font-bold text-gray-900 mb-3">Topic Coordinator</h3>
+                            <div class="flex items-center justify-between mb-3">
+                                <h3 class="text-lg font-bold text-gray-900">Topic Coordinator</h3>
+                                <Link :href="`/agents/topic/${topicAgent.id}?edit=true`" class="text-xs font-bold text-indigo-600 hover:text-indigo-800 transition">
+                                    Edit Coordinator
+                                </Link>
+                            </div>
                             <div class="space-y-3">
                                 <div>
                                     <span class="block text-xs font-bold text-gray-400 uppercase tracking-wider">Identity</span>
@@ -271,9 +286,17 @@ function formatDate(dateStr) {
                                         <Link :href="`/agents/sub/${sub.id}`" class="text-sm font-bold text-gray-900 hover:text-indigo-600 transition">
                                             {{ sub.name }}
                                         </Link>
-                                        <span class="text-[10px] font-semibold bg-gray-100 text-gray-500 px-2 py-0.5 rounded">
-                                            {{ sub.provider }}
-                                        </span>
+                                        <div class="flex items-center gap-2">
+                                            <span class="text-[10px] font-semibold bg-gray-100 text-gray-500 px-2 py-0.5 rounded">
+                                                {{ sub.provider }}
+                                            </span>
+                                            <Link :href="`/agents/sub/${sub.id}?edit=true`" class="text-xs font-bold text-indigo-600 hover:text-indigo-800 transition">
+                                                Edit
+                                            </Link>
+                                            <button @click="deleteSubAgent(sub.id)" class="text-xs font-bold text-red-600 hover:text-red-800 transition">
+                                                Delete
+                                            </button>
+                                        </div>
                                     </div>
                                     <p class="text-xs text-gray-500 mt-1 line-clamp-2">{{ sub.identity }} - {{ sub.personality }}</p>
                                     <div class="mt-2 flex flex-wrap gap-1">

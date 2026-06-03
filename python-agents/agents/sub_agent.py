@@ -12,11 +12,16 @@ class SubAgent(BaseAgent):
 
     def think_history(self, messages: list) -> str:
         """Helper to send the entire message conversation history to the model."""
-        response = self.client.chat.completions.create(
-            model=self.model,
-            messages=messages,
-        )
-        return response.choices[0].message.content
+        try:
+            response = self.client.chat.completions.create(
+                model=self.model,
+                messages=messages,
+                temperature=0.0,
+                timeout=300.0,
+            )
+            return response.choices[0].message.content
+        except Exception as e:
+            raise RuntimeError(f"Failed to generate text using model '{self.model}' via provider '{self.provider}'. Details: {str(e)}")
 
     def _build_execution_system_prompt(self, directory_path: str) -> str:
         available_tools = self.tools.get_available_tools()
@@ -28,12 +33,25 @@ CRITICAL: You are running in a live production environment and have full access 
 You are NOT simulated or offline. Do NOT return conceptual explanations or instructions for the user. You MUST modify the actual files in {directory_path} to implement the features or fixes.
 Before declaring the task complete, you MUST use the tools to find, read, and write/replace the files.
 
-To interact with the environment, you MUST output exactly one JSON block wrapped in standard markdown JSON blocks:
+Note: The Flutter source code is located inside the 'mindful_clarity' directory. Specifically, source files are inside 'mindful_clarity/lib/' (e.g., screens are in 'mindful_clarity/lib/ui/screens/', and routers are in 'mindful_clarity/lib/routing/'). Make sure to reference the correct subdirectory structure.
+
+OUTPUT CONSTRAINT: You MUST respond with ONLY a single ```json code block. No prose, no apologies, no conversational greetings, and no explanations before or after the JSON block. Do not output anything else. If you are uncertain, make your best attempt inside the JSON block.
+
+To call a tool, output exactly this format:
 ```json
 {{
   "tool": "tool_name",
   "args": {{
     "param1": "val1"
+  }}
+}}
+```
+Example Tool Call:
+```json
+{{
+  "tool": "list_dir",
+  "args": {{
+    "path": "/var/www/html/easy_living/mindful_clarity/lib/ui/screens"
   }}
 }}
 ```
@@ -47,6 +65,7 @@ Available tools for you:
 6. `grep_search`: args: {{"query": "pattern_to_search", "path": "absolute_directory_path"}}
 
 Rules:
+- CRITICAL: To edit or modify an existing file, you MUST use `replace_file_content`. Do NOT use `write_file` to edit existing files, as generating the entire file content will exceed output token limits, causing the response to truncate and fail. Only use `write_file` when creating a brand new file.
 - You must begin by using `list_dir` or `grep_search` on the directory path `{directory_path}` to locate the source code files.
 - Call only ONE tool per turn.
 - Wait for the tool result to be returned by the system before taking another action.
@@ -56,6 +75,13 @@ Rules:
 {{
   "status": "complete",
   "summary": "Detailed description of what files you edited, why, and how you verified your changes."
+}}
+```
+Example Completion:
+```json
+{{
+  "status": "complete",
+  "summary": "Successfully added delete button and dialog to unwinding screen widget."
 }}
 ```
 """
@@ -78,7 +104,7 @@ Rules:
 
         self.log(task["id"], f"Starting ReAct tool-use execution loop (Allowed Tools: {self.tools.get_available_tools()})...")
         
-        max_turns = 15
+        max_turns = 30
         final_summary = ""
         
         for turn in range(max_turns):
@@ -90,13 +116,13 @@ Rules:
             json_match = re.search(r"```json\s*(.*?)\s*```", response_text, re.DOTALL)
             if json_match:
                 try:
-                    json_block = json.loads(json_match.group(1).strip())
+                    json_block = json.loads(json_match.group(1).strip(), strict=False)
                 except:
                     pass
             else:
                 try:
                     # Try parsing entire response
-                    json_block = json.loads(response_text.strip())
+                    json_block = json.loads(response_text.strip(), strict=False)
                 except:
                     pass
             
@@ -110,6 +136,14 @@ Rules:
                 # Case 2: Tool Call
                 tool_name = json_block.get("tool")
                 tool_args = json_block.get("args", {})
+                
+                # Check for alternative nested format: {"tool_name": {"arg1": "val1"}}
+                if not tool_name and len(json_block) == 1:
+                    potential_tool = list(json_block.keys())[0]
+                    if potential_tool in self.tools.get_available_tools():
+                        tool_name = potential_tool
+                        tool_args = json_block[potential_tool]
+                        
                 if tool_name:
                     self.log(task["id"], f"Agent decided to invoke tool '{tool_name}' with args: {json.dumps(tool_args)}")
                     tool_result = self.tools.execute_tool(tool_name, tool_args)
@@ -121,9 +155,9 @@ Rules:
                     continue
             
             # Case 3: No structured block found or invalid JSON
-            self.log(task["id"], "Worker output was not a valid JSON block inside ```json. Prompting to retry with correct format.")
+            self.log(task["id"], f"Worker output was not a valid JSON block inside ```json. Output: {response_text[:300]}... Prompting to retry with correct format.")
             messages.append({"role": "assistant", "content": response_text})
-            messages.append({"role": "user", "content": "Error: Your response must contain exactly one ```json block containing either a tool call (e.g. read_file, list_dir, grep_search, replace_file_content, run_command) or a completion status. You did not provide a valid JSON block. Remember to use the tools to inspect/find/edit the codebase files at the directory path, and make the requested edits. Repeat your thought process and output the JSON block."})
+            messages.append({"role": "user", "content": f"Error: Your previous response was invalid because it did not contain a single valid ```json block. Here is the raw output you returned:\n{response_text}\n\nYou MUST respond with ONLY a single ```json code block containing either a tool call (e.g. read_file, list_dir, grep_search, replace_file_content, run_command) or a completion status. No prose, no conversation, no apologies. Return ONLY the json block now."})
             continue
             
         else:

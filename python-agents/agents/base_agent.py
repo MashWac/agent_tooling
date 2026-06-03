@@ -31,6 +31,7 @@ class BaseAgent(ABC):
                 {"role": "system", "content": system_prompt},
                 {"role": "user",   "content": user_message},
             ],
+            timeout=300.0,
         )
         return response.choices[0].message.content
 

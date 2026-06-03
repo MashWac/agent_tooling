@@ -108,6 +108,7 @@ class WebDashboardController extends Controller
             'agent' => $agent,
             'metrics' => $metrics,
             'tasks' => $tasks,
+            'availableTools' => \App\Models\AvailableTool::orderBy('name')->get(),
         ]);
     }
 
@@ -139,5 +140,59 @@ class WebDashboardController extends Controller
         return Inertia::render('Escalations/Index', [
             'escalatedTasks' => $escalatedTasks,
         ]);
+    }
+
+    public function settings()
+    {
+        return Inertia::render('Settings/Edit', [
+            'keys' => [
+                'nvidia_api_key' => env('NVIDIA_API_KEY', ''),
+                'anthropic_api_key' => env('ANTHROPIC_API_KEY', ''),
+                'openai_api_key' => env('OPENAI_API_KEY', ''),
+            ]
+        ]);
+    }
+
+    public function updateSettings(Request $request)
+    {
+        $validated = $request->validate([
+            'nvidia_api_key' => 'nullable|string',
+            'anthropic_api_key' => 'nullable|string',
+            'openai_api_key' => 'nullable|string',
+        ]);
+
+        $dataToUpdate = [
+            'NVIDIA_API_KEY' => $validated['nvidia_api_key'] ?? '',
+            'ANTHROPIC_API_KEY' => $validated['anthropic_api_key'] ?? '',
+            'OPENAI_API_KEY' => $validated['openai_api_key'] ?? '',
+        ];
+
+        // Update Laravel app .env
+        $this->updateEnvFile(base_path('.env'), $dataToUpdate);
+
+        // Update Python agents .env
+        $this->updateEnvFile(base_path('../python-agents/.env'), $dataToUpdate);
+
+        return redirect()->route('settings.edit')->with('success', 'Provider credentials updated successfully.');
+    }
+
+    private function updateEnvFile($filePath, $data)
+    {
+        if (!file_exists($filePath)) {
+            return;
+        }
+
+        $content = file_get_contents($filePath);
+
+        foreach ($data as $key => $value) {
+            // Check if key already exists in any form (e.g. KEY= or KEY="")
+            if (preg_match("/^{$key}=/m", $content)) {
+                $content = preg_replace("/^{$key}=.*/m", "{$key}=\"{$value}\"", $content);
+            } else {
+                $content .= "\n{$key}=\"{$value}\"";
+            }
+        }
+
+        file_put_contents($filePath, $content);
     }
 }

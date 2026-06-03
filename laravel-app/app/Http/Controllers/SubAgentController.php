@@ -58,4 +58,11 @@ class SubAgentController extends Controller
         $subAgent->update($validated);
         return response()->json($subAgent);
     }
+
+    public function destroy($id)
+    {
+        $subAgent = SubAgent::findOrFail($id);
+        $subAgent->delete();
+        return response()->json(['message' => 'Sub-agent deleted successfully']);
+    }
 }

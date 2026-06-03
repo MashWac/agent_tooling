@@ -11,8 +11,59 @@ class TopicAgent(BaseAgent):
         super().__init__(agent_id, "topic-agent")
         self.topic_id = topic_id
 
+    def _build_planning_prompt(self, sub_agents: list, task: dict) -> str:
+        return (
+            "You are the Swarm Swarm Planning Coordinator. Your task is to analyze the user task and determine how best to execute it using the roster of available specialist sub-agents.\n\n"
+            f"User Task:\n{json.dumps(task)}\n\n"
+            f"Roster of Available Sub-agents:\n{json.dumps(sub_agents)}\n\n"
+            "PLANNING RULES:\n"
+            "1. Analyze the task requirements and the sub-agents' capabilities (look closely at their 'soul', 'personality', 'skills', and 'tools').\n"
+            "2. Determine if the task is complex and should be broken down (decomposed) into multiple sequential sub-tasks across different sub-agents, or if it can be solved as a single step by a single sub-agent.\n"
+            "3. If decomposing the task, list the sub-tasks in logical dependency order. For each sub-task, assign the absolute best-suited sub-agent based on their tools, soul, and personality traits.\n"
+            "4. Ensure that any sub-task requiring code modifications or file editing is assigned to a sub-agent with tools like 'replace_file_content' or 'write_file'.\n\n"
+            "OUTPUT FORMAT:\n"
+            "You MUST respond with ONLY a single JSON block. Do not include any conversational text, explanations, or markdown formatting outside the JSON block. The JSON format must be as follows:\n\n"
+            "If the task should be decomposed:\n"
+            "{\n"
+            "  \"should_decompose\": true,\n"
+            "  \"sub_tasks\": [\n"
+            "    {\n"
+            "      \"title\": \"Sub-task title\",\n"
+            "      \"description\": \"Sub-task description with detailed instructions\",\n"
+            "      \"sub_agent_id\": \"assigned_sub_agent_uuid\"\n"
+            "    }\n"
+            "  ]\n"
+            "}\n\n"
+            "If the task should NOT be decomposed (single-step):\n"
+            "{\n"
+            "  \"should_decompose\": false,\n"
+            "  \"sub_agent_id\": \"assigned_sub_agent_uuid\"\n"
+            "}"
+        )
+
+    def _parse_planning_decision(self, response: str, sub_agents: list) -> dict:
+        cleaned = response.strip()
+        json_match = re.search(r"```json\s*(.*?)\s*```", cleaned, re.DOTALL)
+        if json_match:
+            try:
+                return json.loads(json_match.group(1).strip(), strict=False)
+            except:
+                pass
+        try:
+            return json.loads(cleaned, strict=False)
+        except:
+            pass
+        
+        # Fallback to single-step selection if json parsing fails
+        match = re.search(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", cleaned)
+        fallback_id = match.group(0) if match else (sub_agents[0]["id"] if sub_agents else "")
+        return {
+            "should_decompose": False,
+            "sub_agent_id": fallback_id
+        }
+
     def _build_assignment_prompt(self, sub_agents: list, task: dict) -> str:
-        return f"Assign this task: {json.dumps(task)} to one of these sub-agents: {json.dumps(sub_agents)}. Return only the chosen sub_agent_id."
+        return ""
 
     def _parse_assignment(self, decision: str) -> str:
         cleaned = decision.strip().strip("'\"")
@@ -26,9 +77,10 @@ class TopicAgent(BaseAgent):
         sub_agents = httpx.get(
             f"{LARAVEL_API}/topics/{self.topic_id}/sub-agents"
         ).json()
-        system = self._build_assignment_prompt(sub_agents, task)
+        system = self._build_planning_prompt(sub_agents, task)
         decision = self.think(system, task["description"])
-        chosen_sub_agent_id = self._parse_assignment(decision)
+        plan = self._parse_planning_decision(decision, sub_agents)
+        chosen_sub_agent_id = plan.get("sub_agent_id") or (plan.get("sub_tasks")[0]["sub_agent_id"] if plan.get("sub_tasks") else sub_agents[0]["id"])
         
         # Log the assignment decision
         self.log(task["id"], f"Decision: Selected sub-agent '{chosen_sub_agent_id}' for task execution.")
@@ -80,9 +132,16 @@ class TopicAgent(BaseAgent):
         
         self.log(task["id"], f"Redirection Instruction generated: {diagnosis}")
         
+        # Append diagnosis to description to preserve the original task details
+        new_desc = task.get('description', '')
+        if "Feedback from previous attempt:" not in new_desc:
+            new_desc = f"{new_desc}\n\nFeedback from previous attempt:\n{diagnosis}"
+        else:
+            new_desc = f"{new_desc}\n\n{diagnosis}"
+
         httpx.put(f"{LARAVEL_API}/tasks/{task['id']}", json={
             "retry_count": retry_count,
-            "description": diagnosis,
+            "description": new_desc,
             "status": "pending",
         })
 
@@ -97,21 +156,92 @@ class TopicAgent(BaseAgent):
         })
 
     def handle(self, payload: dict) -> dict:
-        task = payload["task"]
+        # Reload the task from database immediately to ensure all fields (like topic_id) are present!
+        task_id = payload["task"]["id"]
+        task = httpx.get(f"{LARAVEL_API}/tasks/{task_id}").json()
         
-        # 1. Assign the task to a sub-agent
-        sub_agent_id = self.assign_to_sub_agent(task)
+        # Load all sub-agents with full details
+        sub_agents = httpx.get(
+            f"{LARAVEL_API}/topics/{task['topic_id']}/sub-agents"
+        ).json()
         
-        # 2. Instantiate the chosen sub-agent and execute
+        self.log(task["id"], "Analyzing task requirements and determining optimal execution plan...")
+        
+        # Build prompt & get coordinator plan
+        system = self._build_planning_prompt(sub_agents, task)
+        decision = self.think(system, task["description"])
+        plan = self._parse_planning_decision(decision, sub_agents)
+        
         from agents.sub_agent import SubAgent
-        sub_agent = SubAgent(sub_agent_id)
         
-        # Fetch the updated task (now containing sub_agent_id and in_progress status)
-        updated_task = httpx.get(f"{LARAVEL_API}/tasks/{task['id']}").json()
-        
-        # Run sub-agent execution
-        execution_result = sub_agent.execute_task(updated_task)
-        
+        # Execution flow
+        try:
+            if plan.get("should_decompose") and plan.get("sub_tasks"):
+                sub_tasks = plan["sub_tasks"]
+                self.log(task["id"], f"Task Decomposed! Planned {len(sub_tasks)} sequential sub-tasks.")
+                
+                context_so_far = ""
+                last_sub_agent_id = None
+                
+                for idx, sub_t in enumerate(sub_tasks):
+                    sub_agent_id = sub_t["sub_agent_id"]
+                    last_sub_agent_id = sub_agent_id
+                    
+                    self.log(task["id"], f"Starting Sub-task {idx + 1}/{len(sub_tasks)}: '{sub_t['title']}' using agent '{sub_agent_id}'")
+                    
+                    # Augment sub-task description with historical progress context
+                    desc = sub_t["description"]
+                    if context_so_far:
+                        desc += f"\n\nContext of completed steps:\n{context_so_far}"
+                        
+                    sub_task_payload = {
+                        "id": task["id"],
+                        "topic_id": task["topic_id"],
+                        "title": sub_t["title"],
+                        "description": desc,
+                        "status": "in_progress",
+                        "retry_count": task["retry_count"]
+                    }
+                    
+                    # Update DB task state to show the current sub-agent running
+                    httpx.put(f"{LARAVEL_API}/tasks/{task['id']}", json={
+                        "sub_agent_id": sub_agent_id,
+                        "status": "in_progress",
+                    })
+                    
+                    sub_agent = SubAgent(sub_agent_id)
+                    execution_result = sub_agent.execute_task(sub_task_payload)
+                    
+                    summary = execution_result.get("summary", "Complete.")
+                    context_so_far += f"\n- {sub_t['title']}: {summary}"
+                    self.log(task["id"], f"Finished Sub-task {idx + 1}/{len(sub_tasks)}: '{sub_t['title']}'")
+                
+                sub_agent_id = last_sub_agent_id
+            else:
+                # Single-step execution
+                sub_agent_id = plan.get("sub_agent_id") or (sub_agents[0]["id"] if sub_agents else "")
+                self.log(task["id"], f"Task will be executed in a single step using agent '{sub_agent_id}'")
+                
+                httpx.put(f"{LARAVEL_API}/tasks/{task['id']}", json={
+                    "sub_agent_id": sub_agent_id,
+                    "status": "in_progress",
+                })
+                
+                sub_agent = SubAgent(sub_agent_id)
+                updated_task = httpx.get(f"{LARAVEL_API}/tasks/{task['id']}").json()
+                sub_agent.execute_task(updated_task)
+                
+        except Exception as e:
+            self.log(task["id"], f"CRITICAL RUNTIME ERROR during execution: {str(e)}")
+            # Handle as validation failure to increment retry or escalate
+            updated_task = httpx.get(f"{LARAVEL_API}/tasks/{task['id']}").json()
+            self.handle_failure(updated_task)
+            
+            reloaded_task = httpx.get(f"{LARAVEL_API}/tasks/{task['id']}").json()
+            if reloaded_task["status"] == "pending":
+                self.handle({"task": reloaded_task})
+            return {"task_id": task["id"]}
+            
         # 3. Run validation tests
         test_success = self.run_tests(task["id"])
         
@@ -123,13 +253,11 @@ class TopicAgent(BaseAgent):
             })
             self.update_summary(f"Successfully completed task: {task['title']}")
         else:
-            # If tests fail, handle failure (retries or escalates)
+            updated_task = httpx.get(f"{LARAVEL_API}/tasks/{task['id']}").json()
             self.handle_failure(updated_task)
             
-            # Fetch status to check if it was escalated
             reloaded_task = httpx.get(f"{LARAVEL_API}/tasks/{task['id']}").json()
             if reloaded_task["status"] == "pending":
-                # Automatically trigger retry in the background
                 self.handle({"task": reloaded_task})
                 
         return {"sub_agent_id": sub_agent_id, "task_id": task["id"]}

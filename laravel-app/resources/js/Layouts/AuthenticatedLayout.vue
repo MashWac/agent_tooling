@@ -51,6 +51,12 @@ const showingNavigationDropdown = ref(false);
                                 >
                                     Escalation Inbox
                                 </NavLink>
+                                <NavLink
+                                    :href="route('settings.edit')"
+                                    :active="route().current('settings.edit')"
+                                >
+                                    API Settings
+                                </NavLink>
                             </div>
                         </div>
 
@@ -169,6 +175,12 @@ const showingNavigationDropdown = ref(false);
                             :active="route().current('escalations.index')"
                         >
                             Escalation Inbox
+                        </ResponsiveNavLink>
+                        <ResponsiveNavLink
+                            :href="route('settings.edit')"
+                            :active="route().current('settings.edit')"
+                        >
+                            API Settings
                         </ResponsiveNavLink>
                     </div>
 
