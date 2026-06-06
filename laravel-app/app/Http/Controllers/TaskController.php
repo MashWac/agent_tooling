@@ -58,6 +58,11 @@ class TaskController extends Controller
         $task->update($validated);
 
         if ($task->status === 'pending') {
+            $task->logs()->delete();
+            $task->testCases()->update([
+                'result' => 'pending',
+                'failure_reason' => null
+            ]);
             $this->dispatchToPython($task);
         }
 

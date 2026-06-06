@@ -1,4 +1,5 @@
 <script setup>
+import { ref } from 'vue';
 import AuthenticatedLayout from '@/Layouts/AuthenticatedLayout.vue';
 import { Head, Link, router } from '@inertiajs/vue3';
 import axios from 'axios';
@@ -9,6 +10,25 @@ const props = defineProps({
         required: true
     }
 });
+
+const resetLoading = ref(false);
+
+async function resetTask() {
+    if (!confirm('Are you sure you want to reset this task and rerun execution? This will reset retry counts and re-trigger the coordinator.')) return;
+    resetLoading.value = true;
+    try {
+        await axios.put(`/api/tasks/${props.task.id}`, {
+            status: 'pending',
+            retry_count: 0,
+            sub_agent_id: null
+        });
+        window.location.reload();
+    } catch (err) {
+        alert('Failed to reset task: ' + (err.response?.data?.message || err.message));
+    } finally {
+        resetLoading.value = false;
+    }
+}
 
 async function deleteTask() {
     if (!confirm('Are you sure you want to cancel/delete this task?')) return;
@@ -56,7 +76,14 @@ function formatDate(dateStr) {
                         {{ task.title }}
                     </h2>
                 </div>
-                <div>
+                <div class="flex items-center gap-2">
+                    <button
+                        @click="resetTask"
+                        :disabled="resetLoading"
+                        class="inline-flex items-center px-4 py-2 bg-amber-500 hover:bg-amber-600 disabled:opacity-50 text-white rounded-lg text-sm font-semibold shadow-sm transition"
+                    >
+                        {{ resetLoading ? 'Resetting...' : 'Reset & Rerun Task' }}
+                    </button>
                     <button
                         @click="deleteTask"
                         class="inline-flex items-center px-4 py-2 bg-red-600 hover:bg-red-700 text-white rounded-lg text-sm font-semibold shadow-sm transition"

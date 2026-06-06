@@ -25,15 +25,23 @@ class BaseAgent(ABC):
         Send a prompt to this agent's configured provider and model.
         All four providers share the same OpenAI-compatible interface.
         """
-        response = self.client.chat.completions.create(
-            model=self.model,
-            messages=[
-                {"role": "system", "content": system_prompt},
-                {"role": "user",   "content": user_message},
-            ],
-            timeout=300.0,
-        )
-        return response.choices[0].message.content
+        import time
+        max_retries = 3
+        for attempt in range(max_retries + 1):
+            try:
+                response = self.client.chat.completions.create(
+                    model=self.model,
+                    messages=[
+                        {"role": "system", "content": system_prompt},
+                        {"role": "user",   "content": user_message},
+                    ],
+                    timeout=300.0,
+                )
+                return response.choices[0].message.content
+            except Exception as e:
+                if attempt == max_retries:
+                    raise RuntimeError(f"Failed to generate text using model '{self.model}' via provider '{self.provider}'. Details: {str(e)}")
+                time.sleep(2 ** attempt)
 
     def log(self, task_id: str, message: str):
         httpx.post(f"{LARAVEL_API}/tasks/{task_id}/logs", json={
