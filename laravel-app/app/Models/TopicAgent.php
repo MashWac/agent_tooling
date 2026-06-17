@@ -20,6 +20,12 @@ class TopicAgent extends Model
         'identity',
         'personality',
         'detailed_summary',
+        'directory_summary',
+        'directory_summary_updated_at',
+    ];
+
+    protected $casts = [
+        'directory_summary_updated_at' => 'datetime',
     ];
 
     public function topic(): BelongsTo

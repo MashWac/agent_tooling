@@ -31,7 +31,9 @@ const props = defineProps({
 const showAddTask = ref(false);
 const taskForm = ref({
     title: '',
-    description: ''
+    description: '',
+    recurrence_interval: 'none',
+    notify_only: false
 });
 const addTaskLoading = ref(false);
 const addTaskError = ref('');
@@ -45,9 +47,11 @@ async function createTask() {
         await axios.post(`/api/topics/${props.topic.id}/tasks`, {
             title: taskForm.value.title,
             description: taskForm.value.description,
-            status: 'pending'
+            status: 'pending',
+            recurrence_interval: taskForm.value.recurrence_interval,
+            notify_only: taskForm.value.notify_only
         });
-        taskForm.value = { title: '', description: '' };
+        taskForm.value = { title: '', description: '', recurrence_interval: 'none', notify_only: false };
         showAddTask.value = false;
         // Refresh page data
         router.reload();
@@ -55,6 +59,84 @@ async function createTask() {
         addTaskError.value = err.response?.data?.message || 'Failed to assign task.';
     } finally {
         addTaskLoading.value = false;
+    }
+}
+
+// Provider and Model Choices
+const providers = [
+    { value: 'openai', name: 'OpenAI (Cloud)' },
+    { value: 'claude', name: 'Anthropic Claude (Cloud)' },
+    { value: 'nvidia', name: 'NVIDIA NIM (Cloud)' },
+    { value: 'ollama', name: 'Ollama (Local)' }
+];
+
+const modelsByProvider = {
+    openai: [
+        { value: 'gpt-4o-mini', name: 'gpt-4o-mini' },
+        { value: 'gpt-4o', name: 'gpt-4o' },
+        { value: 'gpt-4-turbo', name: 'gpt-4-turbo' },
+        { value: 'custom', name: 'Custom...' }
+    ],
+    claude: [
+        { value: 'claude-3-5-sonnet-latest', name: 'Claude 3.5 Sonnet' },
+        { value: 'claude-3-5-haiku-latest', name: 'Claude 3.5 Haiku' },
+        { value: 'claude-3-opus-latest', name: 'Claude 3 Opus' },
+        { value: 'custom', name: 'Custom...' }
+    ],
+    nvidia: [
+        { value: 'meta/llama-3.1-70b-instruct', name: 'meta/llama-3.1-70b-instruct' },
+        { value: 'nvidia/llama-3.1-nemotron-70b-instruct', name: 'nvidia/llama-3.1-nemotron-70b-instruct' },
+        { value: 'custom', name: 'Custom...' }
+    ],
+    ollama: [
+        { value: 'llama3', name: 'llama3 (Default)' },
+        { value: 'mistral', name: 'mistral' },
+        { value: 'codellama', name: 'codellama' },
+        { value: 'custom', name: 'Custom...' }
+    ]
+};
+
+function getFinalModel(provider, modelVal, customVal) {
+    if (modelVal === 'custom') {
+        return customVal || (provider === 'ollama' ? 'llama3' : 'gpt-4o-mini');
+    }
+    return modelVal;
+}
+
+// Sub-Agent creation inline state
+const showAddSubAgent = ref(false);
+const subAgentForm = ref({
+    name: '',
+    provider: 'openai',
+    model: 'gpt-4o-mini',
+    customModel: '',
+    identity: '',
+    personality: ''
+});
+const addSubAgentLoading = ref(false);
+const addSubAgentError = ref('');
+
+async function createSubAgent() {
+    const finalModel = getFinalModel(subAgentForm.value.provider, subAgentForm.value.model, subAgentForm.value.customModel);
+    if (!subAgentForm.value.name.trim() || !subAgentForm.value.provider.trim() || !finalModel.trim()) return;
+    addSubAgentLoading.value = true;
+    addSubAgentError.value = '';
+
+    try {
+        await axios.post(`/api/topics/${props.topic.id}/sub-agents`, {
+            name: subAgentForm.value.name,
+            provider: subAgentForm.value.provider,
+            model: finalModel,
+            identity: subAgentForm.value.identity,
+            personality: subAgentForm.value.personality,
+        });
+        subAgentForm.value = { name: '', provider: 'openai', model: 'gpt-4o-mini', customModel: '', identity: '', personality: '' };
+        showAddSubAgent.value = false;
+        router.reload();
+    } catch (err) {
+        addSubAgentError.value = err.response?.data?.message || 'Failed to create sub-agent.';
+    } finally {
+        addSubAgentLoading.value = false;
     }
 }
 
@@ -196,6 +278,14 @@ function formatDate(dateStr) {
                                             <td class="px-6 py-4 whitespace-nowrap">
                                                 <div class="text-sm font-bold text-gray-900 truncate max-w-[200px]">{{ task.title }}</div>
                                                 <div class="text-xs text-gray-500 truncate max-w-[200px]">{{ task.description }}</div>
+                                                <div class="mt-1 flex gap-1">
+                                                    <span v-if="task.recurrence_interval !== 'none'" class="inline-flex items-center px-2 py-0.5 rounded text-[10px] font-bold bg-purple-100 text-purple-800 uppercase">
+                                                        {{ task.recurrence_interval }}
+                                                    </span>
+                                                    <span v-if="task.notify_only" class="inline-flex items-center px-2 py-0.5 rounded text-[10px] font-bold bg-orange-100 text-orange-800 uppercase">
+                                                        Notify Only
+                                                    </span>
+                                                </div>
                                             </td>
                                             <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-600">
                                                 <span v-if="task.sub_agent">
@@ -279,7 +369,12 @@ function formatDate(dateStr) {
 
                         <!-- Sub-Agent Roster card -->
                         <div class="bg-white shadow-sm border border-gray-100 sm:rounded-xl p-6">
-                            <h3 class="text-lg font-bold text-gray-900 mb-3">Specialist Workers</h3>
+                            <div class="flex items-center justify-between mb-3">
+                                <h3 class="text-lg font-bold text-gray-900">Specialist Workers</h3>
+                                <button @click="showAddSubAgent = true" class="text-xs font-bold text-indigo-600 hover:text-indigo-800 transition">
+                                    + Add Worker
+                                </button>
+                            </div>
                             <div v-if="subAgents.length > 0" class="space-y-4 divide-y divide-gray-100">
                                 <div v-for="sub in subAgents" :key="sub.id" class="pt-3 first:pt-0">
                                     <div class="flex items-center justify-between">
@@ -363,12 +458,115 @@ function formatDate(dateStr) {
                                     required
                                 ></textarea>
                             </div>
+                            <div class="grid grid-cols-2 gap-4">
+                                <div>
+                                    <label for="recurrence_interval" class="block text-sm font-semibold text-gray-700">Recurrence</label>
+                                    <select
+                                        id="recurrence_interval"
+                                        v-model="taskForm.recurrence_interval"
+                                        class="mt-1 block w-full rounded-lg border-gray-300 shadow-sm text-sm focus:border-indigo-500 focus:ring-indigo-500"
+                                    >
+                                        <option value="none">None (One-time)</option>
+                                        <option value="daily">Daily</option>
+                                        <option value="weekly">Weekly</option>
+                                        <option value="monthly">Monthly</option>
+                                    </select>
+                                </div>
+                                <div class="flex items-center pt-6">
+                                    <input
+                                        type="checkbox"
+                                        id="notify_only"
+                                        v-model="taskForm.notify_only"
+                                        class="h-4 w-4 rounded border-gray-300 text-indigo-600 focus:ring-indigo-600"
+                                    />
+                                    <label for="notify_only" class="ml-2 block text-sm text-gray-900 font-semibold">
+                                        Notify only (Send to Escalation Inbox)
+                                    </label>
+                                </div>
+                            </div>
                             <div class="flex justify-end gap-3 pt-4 border-t border-gray-100">
                                 <button type="button" @click="showAddTask = false" class="px-4 py-2 bg-white border border-gray-300 text-gray-700 text-sm font-semibold rounded-md hover:bg-gray-50">
                                     Cancel
                                 </button>
                                 <button type="submit" :disabled="addTaskLoading" class="px-5 py-2 bg-indigo-600 text-white text-sm font-semibold rounded-md hover:bg-indigo-700 shadow disabled:opacity-50">
                                     {{ addTaskLoading ? 'Assigning...' : 'Assign Task' }}
+                                </button>
+                            </div>
+                        </form>
+                    </div>
+                </div>
+
+                <!-- Add Sub-Agent Modal -->
+                <div v-if="showAddSubAgent" class="fixed inset-0 z-50 flex items-center justify-center bg-gray-900/50 backdrop-blur-sm p-4">
+                    <div class="bg-white w-full max-w-lg rounded-2xl shadow-2xl border border-gray-100 overflow-hidden transform transition-all p-6">
+                        <div class="flex items-center justify-between pb-4 border-b border-gray-100">
+                            <h3 class="text-lg font-bold text-gray-900">Create New Specialist Worker</h3>
+                            <button @click="showAddSubAgent = false" class="text-gray-400 hover:text-gray-600 text-2xl font-bold">&times;</button>
+                        </div>
+                        <form @submit.prevent="createSubAgent" class="space-y-4 pt-4">
+                            <div v-if="addSubAgentError" class="p-3 bg-red-50 border border-red-200 text-xs text-red-600 rounded-md font-semibold">
+                                {{ addSubAgentError }}
+                            </div>
+                            <div>
+                                <label class="block text-sm font-semibold text-gray-700">Worker Name</label>
+                                <input
+                                    type="text"
+                                    v-model="subAgentForm.name"
+                                    placeholder="e.g. Documentation Writer"
+                                    class="mt-1 block w-full rounded-lg border-gray-300 shadow-sm text-sm focus:border-indigo-500 focus:ring-indigo-500"
+                                    required
+                                />
+                            </div>
+                            <div class="grid grid-cols-2 gap-4">
+                                <div>
+                                    <label class="block text-sm font-semibold text-gray-700">Provider</label>
+                                    <select
+                                        v-model="subAgentForm.provider"
+                                        @change="subAgentForm.model = modelsByProvider[subAgentForm.provider][0].value"
+                                        class="mt-1 block w-full rounded-lg border-gray-300 shadow-sm text-sm focus:border-indigo-500 focus:ring-indigo-500"
+                                    >
+                                        <option v-for="prov in providers" :key="prov.value" :value="prov.value">
+                                            {{ prov.name }}
+                                        </option>
+                                    </select>
+                                </div>
+                                <div>
+                                    <label class="block text-sm font-semibold text-gray-700">Model</label>
+                                    <select
+                                        v-model="subAgentForm.model"
+                                        class="mt-1 block w-full rounded-lg border-gray-300 shadow-sm text-sm focus:border-indigo-500 focus:ring-indigo-500"
+                                    >
+                                        <option v-for="m in modelsByProvider[subAgentForm.provider]" :key="m.value" :value="m.value">
+                                            {{ m.name }}
+                                        </option>
+                                    </select>
+                                </div>
+                            </div>
+                            <div v-if="subAgentForm.model === 'custom'">
+                                <label class="block text-sm font-semibold text-gray-700">Custom Model Name</label>
+                                <input
+                                    type="text"
+                                    v-model="subAgentForm.customModel"
+                                    placeholder="e.g. gpt-4o-mini"
+                                    class="mt-1 block w-full rounded-lg border-gray-300 shadow-sm text-sm focus:border-indigo-500 focus:ring-indigo-500"
+                                    required
+                                />
+                            </div>
+                            <div>
+                                <label class="block text-sm font-semibold text-gray-700">Identity / Role</label>
+                                <textarea
+                                    v-model="subAgentForm.identity"
+                                    rows="2"
+                                    placeholder="You are an expert technical writer..."
+                                    class="mt-1 block w-full rounded-lg border-gray-300 shadow-sm text-sm focus:border-indigo-500 focus:ring-indigo-500"
+                                ></textarea>
+                            </div>
+                            <div class="flex justify-end gap-3 pt-4 border-t border-gray-100">
+                                <button type="button" @click="showAddSubAgent = false" class="px-4 py-2 bg-white border border-gray-300 text-gray-700 text-sm font-semibold rounded-md hover:bg-gray-50">
+                                    Cancel
+                                </button>
+                                <button type="submit" :disabled="addSubAgentLoading" class="px-5 py-2 bg-indigo-600 text-white text-sm font-semibold rounded-md hover:bg-indigo-700 shadow disabled:opacity-50">
+                                    {{ addSubAgentLoading ? 'Creating...' : 'Create Worker' }}
                                 </button>
                             </div>
                         </form>

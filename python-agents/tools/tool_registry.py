@@ -4,6 +4,7 @@ from tools.replace_file_content import replace_file_content
 from tools.run_command import run_command
 from tools.list_dir import list_dir
 from tools.grep_search import grep_search
+from tools.web_search import web_search
 
 class ToolRegistry:
     def __init__(self, allowed_tools: list):
@@ -14,7 +15,8 @@ class ToolRegistry:
             "replace_file_content": replace_file_content,
             "run_command": run_command,
             "list_dir": list_dir,
-            "grep_search": grep_search
+            "grep_search": grep_search,
+            "web_search": web_search
         }
 
     def get_available_tools(self) -> list:

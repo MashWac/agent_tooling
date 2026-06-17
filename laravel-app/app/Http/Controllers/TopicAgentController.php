@@ -41,6 +41,8 @@ class TopicAgentController extends Controller
             'soul' => 'nullable|string',
             'identity' => 'nullable|string',
             'personality' => 'nullable|string',
+            'directory_summary' => 'nullable|string',
+            'directory_summary_updated_at' => 'nullable|date',
         ]);
 
         $agent->update($validated);
@@ -74,6 +76,8 @@ class TopicAgentController extends Controller
             'soul' => 'nullable|string',
             'identity' => 'nullable|string',
             'personality' => 'nullable|string',
+            'directory_summary' => 'nullable|string',
+            'directory_summary_updated_at' => 'nullable|date',
         ]);
         $agent->update($validated);
         return response()->json($agent);

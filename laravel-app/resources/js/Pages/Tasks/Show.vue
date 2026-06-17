@@ -10,23 +10,58 @@ const props = defineProps({
         required: true
     }
 });
-
 const resetLoading = ref(false);
+const resumeLoading = ref(false);
+const followupLoading = ref(false);
+const followupText = ref('');
+
+async function submitFollowup() {
+    if (!followupText.value.trim()) return;
+    followupLoading.value = true;
+    try {
+        const response = await axios.post(`/api/tasks/${props.task.id}/followup`, {
+            description: followupText.value
+        });
+        window.location.href = `/tasks/${response.data.id}`;
+    } catch (err) {
+        alert('Failed to submit follow-up: ' + (err.response?.data?.message || err.message));
+    } finally {
+        followupLoading.value = false;
+    }
+}
 
 async function resetTask() {
-    if (!confirm('Are you sure you want to reset this task and rerun execution? This will reset retry counts and re-trigger the coordinator.')) return;
+    if (!confirm('Are you sure you want to reset this task and rerun execution? This will reset retry counts, checkpoints, and re-trigger the coordinator.')) return;
     resetLoading.value = true;
     try {
         await axios.put(`/api/tasks/${props.task.id}`, {
             status: 'pending',
             retry_count: 0,
-            sub_agent_id: null
+            sub_agent_id: null,
+            checkpoint_index: 0,
+            checkpoint_data: null
         });
         window.location.reload();
     } catch (err) {
         alert('Failed to reset task: ' + (err.response?.data?.message || err.message));
     } finally {
         resetLoading.value = false;
+    }
+}
+
+async function resumeTask() {
+    if (!confirm('Are you sure you want to resume this task from the last successful checkpoint?')) return;
+    resumeLoading.value = true;
+    try {
+        await axios.put(`/api/tasks/${props.task.id}`, {
+            status: 'pending',
+            retry_count: 0
+        });
+        window.location.reload();
+    } catch (err) {
+        alert('Failed to resume task: ' + (err.response?.data?.message || err.message));
+    } finally {
+        resumeLoading.value = false;
     }
 }
 
@@ -78,6 +113,14 @@ function formatDate(dateStr) {
                 </div>
                 <div class="flex items-center gap-2">
                     <button
+                        v-if="task.status === 'failed' || task.status === 'escalated' || task.status === 'in_progress'"
+                        @click="resumeTask"
+                        :disabled="resumeLoading"
+                        class="inline-flex items-center px-4 py-2 bg-green-600 hover:bg-green-700 disabled:opacity-50 text-white rounded-lg text-sm font-semibold shadow-sm transition"
+                    >
+                        {{ resumeLoading ? 'Resuming...' : 'Proceed from Checkpoint' }}
+                    </button>
+                    <button
                         @click="resetTask"
                         :disabled="resetLoading"
                         class="inline-flex items-center px-4 py-2 bg-amber-500 hover:bg-amber-600 disabled:opacity-50 text-white rounded-lg text-sm font-semibold shadow-sm transition"
@@ -124,6 +167,59 @@ function formatDate(dateStr) {
                                 <Link :href="`/topics/${task.topic_id}`" class="text-xs text-indigo-600 hover:underline font-semibold block mt-1">
                                     {{ task.topic?.title }}
                                 </Link>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Follow-up Section -->
+                <div class="bg-white shadow-sm border border-indigo-100 rounded-xl p-6 relative overflow-hidden">
+                    <div class="absolute top-0 right-0 p-4 opacity-10">
+                        <svg xmlns="http://www.w3.org/2000/svg" class="h-24 w-24 text-indigo-600" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 12h.01M12 12h.01M16 12h.01M21 12c0 4.418-4.03 8-9 8a9.863 9.863 0 01-4.255-.949L3 20l1.395-3.72C3.512 15.042 3 13.574 3 12c0-4.418 4.03-8 9-8s9 3.582 9 8z" />
+                        </svg>
+                    </div>
+                    <div class="relative">
+                        <div v-if="task.parent_task" class="mb-6 pb-6 border-b border-gray-100">
+                            <h3 class="text-xs font-bold text-gray-400 uppercase tracking-wider mb-2">Original Parent Task</h3>
+                            <Link :href="`/tasks/${task.parent_task.id}`" class="text-sm font-semibold text-indigo-600 hover:text-indigo-800 flex items-center gap-2">
+                                <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 10h10a8 8 0 018 8v2M3 10l6 6m-6-6l6-6" /></svg>
+                                {{ task.parent_task.title }}
+                            </Link>
+                        </div>
+
+                        <div v-if="task.child_tasks && task.child_tasks.length > 0" class="mb-6 pb-6 border-b border-gray-100">
+                            <h3 class="text-xs font-bold text-gray-400 uppercase tracking-wider mb-2">Follow-up Tasks</h3>
+                            <ul class="space-y-2">
+                                <li v-for="child in task.child_tasks" :key="child.id">
+                                    <Link :href="`/tasks/${child.id}`" class="text-sm font-medium text-gray-700 hover:text-indigo-600 flex items-center gap-2">
+                                        <span class="w-1.5 h-1.5 rounded-full bg-indigo-400"></span>
+                                        {{ child.title }}
+                                        <span class="text-xs text-gray-400 ml-2">({{ child.status }})</span>
+                                    </Link>
+                                </li>
+                            </ul>
+                        </div>
+
+                        <h3 class="text-lg font-bold text-gray-900 mb-3">Ask a Follow-up Question</h3>
+                        <p class="text-sm text-gray-500 mb-4">Need the agent to expand on this task or make adjustments? Submitting a follow-up will create a new linked task assigned directly to the same worker with full context of this conversation.</p>
+                        
+                        <div class="space-y-3">
+                            <textarea 
+                                v-model="followupText" 
+                                rows="3" 
+                                placeholder="E.g., Can you also include the data for 2026? or Please refactor the code you just wrote to use interfaces..." 
+                                class="w-full rounded-lg border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500 sm:text-sm resize-none"
+                            ></textarea>
+                            <div class="flex justify-end">
+                                <button 
+                                    @click="submitFollowup" 
+                                    :disabled="followupLoading || !followupText.trim()"
+                                    class="inline-flex items-center px-4 py-2 border border-transparent rounded-lg shadow-sm text-sm font-medium text-white bg-indigo-600 hover:bg-indigo-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-indigo-500 disabled:opacity-50 transition-colors"
+                                >
+                                    <svg v-if="followupLoading" class="animate-spin -ml-1 mr-2 h-4 w-4 text-white" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24"><circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle><path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path></svg>
+                                    {{ followupLoading ? 'Dispatching...' : 'Dispatch Follow-up Task' }}
+                                </button>
                             </div>
                         </div>
                     </div>

@@ -20,6 +20,8 @@ class TaskController extends Controller
             'title' => 'required|string|max:255',
             'description' => 'required|string',
             'status' => 'sometimes|required|in:pending,in_progress,passed,failed,escalated',
+            'recurrence_interval' => 'sometimes|in:none,daily,weekly,monthly',
+            'notify_only' => 'sometimes|boolean',
         ]);
 
         $topicAgent = TopicAgent::where('topic_id', $topic_id)->firstOrFail();
@@ -27,11 +29,18 @@ class TaskController extends Controller
         $validated['topic_id'] = $topic_id;
         $validated['topic_agent_id'] = $topicAgent->id;
         $validated['status'] = $validated['status'] ?? 'pending';
+        $validated['scheduled_at'] = now();
+        $validated['recurrence_interval'] = $validated['recurrence_interval'] ?? 'none';
+        $validated['notify_only'] = $validated['notify_only'] ?? false;
         
         $task = Task::create($validated);
 
         if ($task->status === 'pending') {
-            $this->dispatchToPython($task);
+            if ($task->notify_only) {
+                $task->update(['status' => 'escalated']);
+            } else {
+                $this->dispatchToPython($task);
+            }
         }
 
         return response()->json($task, 201);
@@ -39,7 +48,7 @@ class TaskController extends Controller
 
     public function show($id)
     {
-        $task = Task::with(['testCases', 'logs'])->findOrFail($id);
+        $task = Task::with(['testCases', 'logs', 'parentTask', 'childTasks'])->findOrFail($id);
         return response()->json($task);
     }
 
@@ -53,17 +62,48 @@ class TaskController extends Controller
             'status' => 'sometimes|required|in:pending,in_progress,passed,failed,escalated',
             'retry_count' => 'sometimes|required|integer|min:0',
             'sub_agent_id' => 'nullable|exists:sub_agents,id',
+            'checkpoint_index' => 'sometimes|required|integer|min:0',
+            'checkpoint_data' => 'nullable|string',
+            'recurrence_interval' => 'sometimes|in:none,daily,weekly,monthly',
+            'notify_only' => 'sometimes|boolean',
         ]);
 
+        $oldStatus = $task->status;
         $task->update($validated);
 
-        if ($task->status === 'pending') {
+        if ($task->status === 'pending' && $oldStatus !== 'pending') {
             $task->logs()->delete();
             $task->testCases()->update([
                 'result' => 'pending',
                 'failure_reason' => null
             ]);
-            $this->dispatchToPython($task);
+            if ($task->notify_only) {
+                $task->update(['status' => 'escalated']);
+            } else {
+                $this->dispatchToPython($task);
+            }
+        }
+
+        if ($task->recurrence_interval !== 'none' && $task->status === 'passed' && $oldStatus !== 'passed') {
+            $nextRun = match ($task->recurrence_interval) {
+                'daily' => now()->addDay(),
+                'weekly' => now()->addWeek(),
+                'monthly' => now()->addMonth(),
+                default => now(),
+            };
+
+            Task::create([
+                'title' => $task->title,
+                'description' => $task->description,
+                'topic_id' => $task->topic_id,
+                'topic_agent_id' => $task->topic_agent_id,
+                'sub_agent_id' => $task->sub_agent_id,
+                'parent_task_id' => $task->parent_task_id,
+                'recurrence_interval' => $task->recurrence_interval,
+                'notify_only' => $task->notify_only,
+                'scheduled_at' => $nextRun,
+                'status' => 'pending'
+            ]);
         }
 
         return response()->json($task);
@@ -92,6 +132,55 @@ class TaskController extends Controller
         return response()->json(['message' => 'Task deleted successfully']);
     }
 
+    public function followup(Request $request, $id)
+    {
+        $parentTask = Task::findOrFail($id);
+
+        $validated = $request->validate([
+            'description' => 'required|string',
+        ]);
+
+        $task = Task::create([
+            'title' => 'Follow-up: ' . $parentTask->title,
+            'description' => $validated['description'],
+            'topic_id' => $parentTask->topic_id,
+            'topic_agent_id' => $parentTask->topic_agent_id,
+            'sub_agent_id' => $parentTask->sub_agent_id,
+            'parent_task_id' => $parentTask->id,
+            'status' => 'pending'
+        ]);
+
+        if ($task->sub_agent_id) {
+            $this->dispatchToPythonSubAgent($task);
+        } else {
+            $this->dispatchToPython($task);
+        }
+
+        return response()->json($task, 201);
+    }
+
+    private function dispatchToPythonSubAgent(Task $task)
+    {
+        try {
+            $pythonApiUrl = env('PYTHON_AGENT_API', 'http://localhost:8001');
+            \Illuminate\Support\Facades\Http::post("{$pythonApiUrl}/agent/tasks/dispatch", [
+                'sub_agent_id' => $task->sub_agent_id,
+                'task' => [
+                    'id' => $task->id,
+                    'title' => $task->title,
+                    'description' => $task->description,
+                    'status' => $task->status,
+                    'retry_count' => $task->retry_count,
+                    'parent_task_id' => $task->parent_task_id,
+                    'checkpoint_index' => $task->checkpoint_index,
+                    'checkpoint_data' => $task->checkpoint_data,
+                ]
+            ]);
+        } catch (\Exception $e) {
+            \Illuminate\Support\Facades\Log::warning("Could not dispatch task {$task->id} to sub agent: " . $e->getMessage());
+        }
+    }
+
     private function dispatchToPython(Task $task)
     {
         try {
@@ -105,6 +194,9 @@ class TaskController extends Controller
                     'description' => $task->description,
                     'status' => $task->status,
                     'retry_count' => $task->retry_count,
+                    'parent_task_id' => $task->parent_task_id,
+                    'checkpoint_index' => $task->checkpoint_index,
+                    'checkpoint_data' => $task->checkpoint_data,
                 ]
             ]);
         } catch (\Exception $e) {

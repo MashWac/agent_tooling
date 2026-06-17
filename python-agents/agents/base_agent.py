@@ -26,9 +26,14 @@ class BaseAgent(ABC):
         All four providers share the same OpenAI-compatible interface.
         """
         import time
+        from utils.rate_limiter import RateLimiter
+        
         max_retries = 3
         for attempt in range(max_retries + 1):
             try:
+                # Apply rate limiting
+                RateLimiter().wait_if_needed()
+                
                 response = self.client.chat.completions.create(
                     model=self.model,
                     messages=[
@@ -36,12 +41,25 @@ class BaseAgent(ABC):
                         {"role": "user",   "content": user_message},
                     ],
                     timeout=300.0,
+                    max_tokens=4096,
                 )
-                return response.choices[0].message.content
+                return response.choices[0].message.content or ""
             except Exception as e:
-                if attempt == max_retries:
-                    raise RuntimeError(f"Failed to generate text using model '{self.model}' via provider '{self.provider}'. Details: {str(e)}")
-                time.sleep(2 ** attempt)
+                # Detect rate limits (429, Too Many Requests)
+                is_rate_limit = False
+                if "429" in str(e) or "rate limit" in str(e).lower() or "too many requests" in str(e).lower():
+                    is_rate_limit = True
+                if type(e).__name__ == "RateLimitError":
+                    is_rate_limit = True
+                
+                if is_rate_limit:
+                    task_id = getattr(self, "current_task_id", "system")
+                    self.log(task_id, f"Rate limit detected. Cool down active. Retrying...")
+                    RateLimiter().handle_rate_limit_error(attempt)
+                else:
+                    if attempt == max_retries:
+                        raise RuntimeError(f"Failed to generate text using model '{self.model}' via provider '{self.provider}'. Details: {str(e)}")
+                    time.sleep(2 ** attempt)
 
     def log(self, task_id: str, message: str):
         httpx.post(f"{LARAVEL_API}/tasks/{task_id}/logs", json={

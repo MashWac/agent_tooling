@@ -50,6 +50,22 @@ async function handleSkip(taskId) {
     }
 }
 
+async function handleResume(taskId) {
+    loadingAction.value = true;
+    try {
+        await axios.put(`/api/tasks/${taskId}`, {
+            status: 'pending',
+            retry_count: 0
+        });
+        alert('Resuming task from the last successful checkpoint...');
+        router.reload();
+    } catch (err) {
+        alert('Failed to resume task: ' + (err.response?.data?.message || err.message));
+    } finally {
+        loadingAction.value = false;
+    }
+}
+
 async function handleAbort(topicId) {
     if (!confirm('Are you sure you want to abort this topic swarm? This will mark the topic as failed.')) return;
     loadingAction.value = true;
@@ -129,6 +145,13 @@ function formatDate(dateStr) {
                                     </p>
                                 </div>
                                 <div class="flex items-center gap-2">
+                                    <button
+                                        @click="handleResume(escalatedTasks[activeTaskIndex].id)"
+                                        :disabled="loadingAction"
+                                        class="px-4 py-2 border border-green-300 bg-green-50 hover:bg-green-100 text-green-700 text-xs font-semibold rounded-lg shadow-sm transition disabled:opacity-50"
+                                    >
+                                        Proceed (Resume)
+                                    </button>
                                     <button
                                         @click="handleSkip(escalatedTasks[activeTaskIndex].id)"
                                         :disabled="loadingAction"

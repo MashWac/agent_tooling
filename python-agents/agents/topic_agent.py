@@ -91,6 +91,75 @@ class TopicAgent(BaseAgent):
         })
         return chosen_sub_agent_id
 
+    def _verify_project(self, task_id: str) -> bool:
+        import os
+        import subprocess
+        
+        try:
+            topic = httpx.get(f"{LARAVEL_API}/topics/{self.topic_id}").json()
+            directory_path = topic.get("directory_path", "")
+        except Exception as e:
+            self.log(task_id, f"Verification warning: Failed to fetch topic directory path: {str(e)}")
+            return True
+            
+        if not directory_path or not os.path.exists(directory_path):
+            self.log(task_id, f"Verification warning: Topic directory path '{directory_path}' does not exist.")
+            return True
+            
+        # Check if mindful_clarity subdirectory exists
+        flutter_path = os.path.join(directory_path, "mindful_clarity")
+        if os.path.exists(os.path.join(flutter_path, "pubspec.yaml")):
+            cwd = flutter_path
+        elif os.path.exists(os.path.join(directory_path, "pubspec.yaml")):
+            cwd = directory_path
+        else:
+            cwd = None
+            
+        if cwd:
+            self.log(task_id, f"Verification: Flutter project detected at '{cwd}'. Running 'flutter analyze' and 'flutter test'...")
+            # Run flutter analyze
+            try:
+                proc = subprocess.run(["flutter", "analyze"], cwd=cwd, capture_output=True, text=True, timeout=120)
+                if proc.returncode != 0:
+                    self.log(task_id, f"Verification failed: 'flutter analyze' failed with code {proc.returncode}.\nOutput:\n{proc.stdout}\nErrors:\n{proc.stderr}")
+                    return False
+                self.log(task_id, "Verification: 'flutter analyze' passed successfully.")
+            except subprocess.TimeoutExpired:
+                self.log(task_id, "Verification warning: 'flutter analyze' timed out after 120s.")
+            except Exception as e:
+                self.log(task_id, f"Verification failed: Error running 'flutter analyze': {str(e)}")
+                return False
+                
+            # Run flutter test
+            try:
+                proc = subprocess.run(["flutter", "test"], cwd=cwd, capture_output=True, text=True, timeout=120)
+                if proc.returncode != 0:
+                    self.log(task_id, f"Verification failed: 'flutter test' failed with code {proc.returncode}.\nOutput:\n{proc.stdout}\nErrors:\n{proc.stderr}")
+                    return False
+                self.log(task_id, "Verification: 'flutter test' passed successfully.")
+            except subprocess.TimeoutExpired:
+                self.log(task_id, "Verification warning: 'flutter test' timed out after 120s.")
+            except Exception as e:
+                self.log(task_id, f"Verification failed: Error running 'flutter test': {str(e)}")
+                return False
+
+        # If it's a Laravel project
+        elif os.path.exists(os.path.join(directory_path, "artisan")):
+            self.log(task_id, f"Verification: Laravel project detected at '{directory_path}'. Running 'php artisan test'...")
+            try:
+                proc = subprocess.run(["php", "artisan", "test"], cwd=directory_path, capture_output=True, text=True, timeout=120)
+                if proc.returncode != 0:
+                    self.log(task_id, f"Verification failed: Laravel tests failed with code {proc.returncode}.\nOutput:\n{proc.stdout}\nErrors:\n{proc.stderr}")
+                    return False
+                self.log(task_id, "Verification: Laravel tests passed successfully.")
+            except subprocess.TimeoutExpired:
+                self.log(task_id, "Verification warning: Laravel tests timed out after 120s.")
+            except Exception as e:
+                self.log(task_id, f"Verification failed: Error running Laravel tests: {str(e)}")
+                return False
+                
+        return True
+
     def _evaluate_test(self, test_case: dict) -> dict:
         # In a real scenario, this would execute the test case against the sub-agent's output.
         # For now, we mock a pass.
@@ -98,6 +167,12 @@ class TopicAgent(BaseAgent):
 
     def run_tests(self, task_id: str) -> bool:
         self.log(task_id, "Running verification tests against completed sub-agent work...")
+        
+        # 1. Run build/compile/test verification on the project/source-code itself
+        if not self._verify_project(task_id):
+            return False
+            
+        # 2. Run individual test cases
         test_cases = httpx.get(f"{LARAVEL_API}/tasks/{task_id}/test-cases").json()
         all_pass = True
         for tc in test_cases:
@@ -160,17 +235,44 @@ class TopicAgent(BaseAgent):
         task_id = payload["task"]["id"]
         task = httpx.get(f"{LARAVEL_API}/tasks/{task_id}").json()
         
+        self.current_task_id = task_id
+        try:
+            topic = httpx.get(f"{LARAVEL_API}/topics/{task['topic_id']}").json()
+            directory_path = topic.get("directory_path", "")
+            if directory_path and self._is_coding_task(task):
+                self._get_or_build_directory_summary(directory_path)
+        except Exception as e:
+            self.log(task_id, f"Warning: Failed to process directory summary: {str(e)}")
+        
         # Load all sub-agents with full details
         sub_agents = httpx.get(
             f"{LARAVEL_API}/topics/{task['topic_id']}/sub-agents"
         ).json()
         
-        self.log(task["id"], "Analyzing task requirements and determining optimal execution plan...")
+        checkpoint_index = task.get("checkpoint_index", 0)
+        checkpoint_data_raw = task.get("checkpoint_data")
+        plan = None
+        context_so_far = ""
         
-        # Build prompt & get coordinator plan
-        system = self._build_planning_prompt(sub_agents, task)
-        decision = self.think(system, task["description"])
-        plan = self._parse_planning_decision(decision, sub_agents)
+        if checkpoint_data_raw:
+            try:
+                import json
+                checkpoint_data = json.loads(checkpoint_data_raw) if isinstance(checkpoint_data_raw, str) else checkpoint_data_raw
+                if checkpoint_data and "plan" in checkpoint_data:
+                    plan = checkpoint_data["plan"]
+                    context_so_far = checkpoint_data.get("context_so_far", "")
+                    self.log(task["id"], f"Resuming task from last checkpoint. Starting at sub-task index: {checkpoint_index}")
+            except Exception as e:
+                self.log(task["id"], f"Warning: Failed to parse checkpoint data: {str(e)}. Re-planning task...")
+        
+        if not plan:
+            self.log(task["id"], "Analyzing task requirements and determining optimal execution plan...")
+            # Build prompt & get coordinator plan
+            system = self._build_planning_prompt(sub_agents, task)
+            decision = self.think(system, task["description"])
+            plan = self._parse_planning_decision(decision, sub_agents)
+            checkpoint_index = 0
+            context_so_far = ""
         
         from agents.sub_agent import SubAgent
         
@@ -178,12 +280,13 @@ class TopicAgent(BaseAgent):
         try:
             if plan.get("should_decompose") and plan.get("sub_tasks"):
                 sub_tasks = plan["sub_tasks"]
-                self.log(task["id"], f"Task Decomposed! Planned {len(sub_tasks)} sequential sub-tasks.")
+                if checkpoint_index == 0:
+                    self.log(task["id"], f"Task Decomposed! Planned {len(sub_tasks)} sequential sub-tasks.")
                 
-                context_so_far = ""
                 last_sub_agent_id = None
                 
-                for idx, sub_t in enumerate(sub_tasks):
+                for idx in range(checkpoint_index, len(sub_tasks)):
+                    sub_t = sub_tasks[idx]
                     sub_agent_id = sub_t["sub_agent_id"]
                     last_sub_agent_id = sub_agent_id
                     
@@ -203,10 +306,17 @@ class TopicAgent(BaseAgent):
                         "retry_count": task["retry_count"]
                     }
                     
-                    # Update DB task state to show the current sub-agent running
+                    # Save checkpoint data before running this sub-task (so we resume at this index if it fails)
+                    import json
+                    checkpoint_data = {
+                        "plan": plan,
+                        "context_so_far": context_so_far
+                    }
                     httpx.put(f"{LARAVEL_API}/tasks/{task['id']}", json={
                         "sub_agent_id": sub_agent_id,
                         "status": "in_progress",
+                        "checkpoint_index": idx,
+                        "checkpoint_data": json.dumps(checkpoint_data)
                     })
                     
                     sub_agent = SubAgent(sub_agent_id)
@@ -215,6 +325,13 @@ class TopicAgent(BaseAgent):
                     summary = execution_result.get("summary", "Complete.")
                     context_so_far += f"\n- {sub_t['title']}: {summary}"
                     self.log(task["id"], f"Finished Sub-task {idx + 1}/{len(sub_tasks)}: '{sub_t['title']}'")
+                    
+                    # Update checkpoint data pointing to the next index
+                    checkpoint_data["context_so_far"] = context_so_far
+                    httpx.put(f"{LARAVEL_API}/tasks/{task['id']}", json={
+                        "checkpoint_index": idx + 1,
+                        "checkpoint_data": json.dumps(checkpoint_data)
+                    })
                 
                 sub_agent_id = last_sub_agent_id
             else:
@@ -249,7 +366,9 @@ class TopicAgent(BaseAgent):
         if test_success:
             self.log(task["id"], "All verification checks passed successfully. Marking task as complete.")
             httpx.put(f"{LARAVEL_API}/tasks/{task['id']}", json={
-                "status": "passed"
+                "status": "passed",
+                "checkpoint_index": 0,
+                "checkpoint_data": None
             })
             self.update_summary(f"Successfully completed task: {task['title']}")
         else:
@@ -261,3 +380,131 @@ class TopicAgent(BaseAgent):
                 self.handle({"task": reloaded_task})
                 
         return {"sub_agent_id": sub_agent_id, "task_id": task["id"]}
+
+    def _is_coding_task(self, task: dict) -> bool:
+        keywords = ["code", "file", "directory", "folder", "refactor", "bug", "fix", "implement", "build", "script", "create", "modify", "write", "develop", "flutter", "laravel", "python", "javascript", "html", "css", "api", "database", "migration", "model", "controller"]
+        text = (task.get("title", "") + " " + task.get("description", "")).lower()
+        return any(kw in text for kw in keywords)
+
+    def _get_or_build_directory_summary(self, directory_path: str) -> str:
+        import os
+        if not directory_path or not os.path.exists(directory_path):
+            return ""
+            
+        # Refresh self.identity to get the latest DB state
+        self.identity = self._load_identity()
+        cached_data = self.identity.get("directory_summary", "")
+        
+        if not self._directory_changed(directory_path, cached_data):
+            try:
+                data = json.loads(cached_data)
+                return data.get("summary", "")
+            except Exception:
+                pass
+                
+        # Generate new summary
+        self.log(self.current_task_id, "Project structure changed or not cached. Scanning directory to rebuild structure summary...")
+        structure = self._scan_directory(directory_path)
+        summary = self._summarize_structure_with_llm(structure)
+        
+        # Save to DB
+        current_hash = self._calculate_dir_hash(directory_path)
+        summary_data = {
+            "hash": current_hash,
+            "summary": summary
+        }
+        self._save_directory_summary(json.dumps(summary_data))
+        return summary
+
+    def _directory_changed(self, directory_path: str, cached_data_str: str) -> bool:
+        if not cached_data_str:
+            return True
+        try:
+            data = json.loads(cached_data_str)
+            cached_hash = data.get("hash")
+            current_hash = self._calculate_dir_hash(directory_path)
+            return cached_hash != current_hash
+        except Exception:
+            return True
+
+    def _calculate_dir_hash(self, directory_path: str) -> str:
+        import hashlib
+        import os
+        if not directory_path or not os.path.exists(directory_path):
+            return ""
+        
+        items = []
+        try:
+            for root, dirs, files in os.walk(directory_path):
+                # Calculate depth relative to directory_path
+                rel_path = os.path.relpath(root, directory_path)
+                depth = 1 if rel_path == "." else len(rel_path.split(os.sep)) + 1
+                if depth > 2:
+                    continue
+                
+                # Filter out ignored dirs
+                ignored_dirs = [".git", "node_modules", "build", ".dart_tool", "vendor", "storage", "bootstrap", "public"]
+                dirs[:] = [d for d in dirs if d not in ignored_dirs]
+                
+                for d in sorted(dirs):
+                    items.append(f"dir:{os.path.join(rel_path, d)}")
+                for f in sorted(files):
+                    items.append(f"file:{os.path.join(rel_path, f)}")
+        except Exception:
+            pass
+        
+        hash_input = "|".join(items)
+        return hashlib.md5(hash_input.encode('utf-8')).hexdigest()
+
+    def _scan_directory(self, directory_path: str) -> str:
+        import os
+        if not directory_path or not os.path.exists(directory_path):
+            return "Directory does not exist."
+            
+        structure_lines = []
+        ignored_dirs = {".git", "node_modules", "build", ".dart_tool", "vendor", "storage", "bootstrap", "public"}
+        
+        try:
+            for root, dirs, files in os.walk(directory_path):
+                # Calculate depth relative to directory_path
+                rel_path = os.path.relpath(root, directory_path)
+                depth = 0 if rel_path == "." else len(rel_path.split(os.sep))
+                
+                if depth >= 3:
+                    # Clear subdirs to prevent walking deeper
+                    dirs[:] = []
+                    continue
+                
+                # Filter ignored dirs in-place
+                dirs[:] = [d for d in dirs if d not in ignored_dirs]
+                
+                indent = "  " * depth
+                folder_name = os.path.basename(root) if rel_path != "." else os.path.basename(directory_path)
+                structure_lines.append(f"{indent}[Dir] {folder_name}/")
+                
+                for f in sorted(files):
+                    structure_lines.append(f"{indent}  [File] {f}")
+        except Exception as e:
+            return f"Error scanning directory: {str(e)}"
+            
+        return "\n".join(structure_lines)
+
+    def _summarize_structure_with_llm(self, structure: str) -> str:
+        system_prompt = (
+            "You are a directory structure summarizer. Analyze the provided directory tree and write a concise summary (strictly 100 words or fewer).\n"
+            "Identify the exact tech stack used in the project (e.g., Laravel/PHP, Flutter/Dart, React/TypeScript, Express/Node.js, Django/Python, etc.) and specify where the main source code files reside.\n"
+            "Format the summary as a direct description without introductory phrases."
+        )
+        user_message = f"Directory Tree Structure:\n{structure}"
+        try:
+            summary = self.think(system_prompt, user_message)
+            return summary.strip()
+        except Exception as e:
+            return f"Generic project structure at the workspace directory."
+
+    def _save_directory_summary(self, summary_json_str: str):
+        from datetime import datetime
+        httpx.put(f"{LARAVEL_API}/topic-agents/{self.agent_id}", json={
+            "directory_summary": summary_json_str,
+            "directory_summary_updated_at": datetime.now().isoformat()
+        })

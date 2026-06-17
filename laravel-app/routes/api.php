@@ -67,6 +67,7 @@ Route::prefix('tasks')->group(function () {
     Route::put('/{id}', [TaskController::class, 'update']);
     Route::delete('/{id}', [TaskController::class, 'destroy']);
     Route::post('/{id}/escalate', [TaskController::class, 'escalate']);
+    Route::post('/{id}/followup', [TaskController::class, 'followup']);
     
     // Test Cases
     Route::get('/{task_id}/test-cases', [TaskTestCaseController::class, 'index']);
