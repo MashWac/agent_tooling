@@ -220,6 +220,23 @@ class TopicAgent(BaseAgent):
             "status": "pending",
         })
 
+    def chat(self, message: str, history: list) -> str:
+        system_prompt = f"You are the Swarm Topic Coordinator. Identity: {self.identity.get('identity', '')}\nPersonality: {self.identity.get('personality', '')}\n\nYou are talking directly with the User in a chat interface. Answer their question or respond to their statement appropriately."
+        
+        # Build full context including history
+        context = ""
+        if history:
+            context += "Chat History:\n"
+            for msg in history[-10:]:  # Keep last 10 messages for context
+                role = "User" if msg.get("role") == "user" else "Agent"
+                context += f"{role}: {msg.get('content')}\n"
+            context += "\n"
+            
+        context += f"User: {message}"
+        
+        response = self.think(system_prompt, context)
+        return response
+
     def update_summary(self, pivot_reason: str):
         current = self.identity.get("detailed_summary", "")
         new_summary = self.think(
@@ -356,6 +373,11 @@ class TopicAgent(BaseAgent):
             
             reloaded_task = httpx.get(f"{LARAVEL_API}/tasks/{task['id']}").json()
             if reloaded_task["status"] == "pending":
+                import time
+                from utils.rate_limiter import RateLimiter
+                cooldown_time = RateLimiter().rate_limit_cooldown
+                self.log(task["id"], f"Task is pending retry due to critical error. Sleeping for task cooldown period of {cooldown_time}s...")
+                time.sleep(cooldown_time)
                 self.handle({"task": reloaded_task})
             return {"task_id": task["id"]}
             
@@ -377,6 +399,11 @@ class TopicAgent(BaseAgent):
             
             reloaded_task = httpx.get(f"{LARAVEL_API}/tasks/{task['id']}").json()
             if reloaded_task["status"] == "pending":
+                import time
+                from utils.rate_limiter import RateLimiter
+                cooldown_time = RateLimiter().rate_limit_cooldown
+                self.log(task["id"], f"Task is pending retry due to verification failure. Sleeping for task cooldown period of {cooldown_time}s...")
+                time.sleep(cooldown_time)
                 self.handle({"task": reloaded_task})
                 
         return {"sub_agent_id": sub_agent_id, "task_id": task["id"]}

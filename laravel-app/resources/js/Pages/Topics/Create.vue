@@ -73,7 +73,8 @@ const providers = [
     { value: 'openai', name: 'OpenAI (Cloud)' },
     { value: 'claude', name: 'Anthropic Claude (Cloud)' },
     { value: 'nvidia', name: 'NVIDIA NIM (Cloud)' },
-    { value: 'ollama', name: 'Ollama (Local)' }
+    { value: 'ollama', name: 'Ollama (Local)' },
+    { value: 'gemini', name: 'Google Gemini (Cloud)' }
 ];
 
 const modelsByProvider = {
@@ -98,6 +99,11 @@ const modelsByProvider = {
         { value: 'llama3', name: 'llama3 (Default)' },
         { value: 'mistral', name: 'mistral' },
         { value: 'codellama', name: 'codellama' },
+        { value: 'custom', name: 'Custom...' }
+    ],
+    gemini: [
+        { value: 'gemini-1.5-pro', name: 'Gemini 1.5 Pro' },
+        { value: 'gemini-1.5-flash', name: 'Gemini 1.5 Flash' },
         { value: 'custom', name: 'Custom...' }
     ]
 };

@@ -42,7 +42,8 @@ const providers = [
     { value: 'openai', name: 'OpenAI (Cloud)' },
     { value: 'claude', name: 'Anthropic Claude (Cloud)' },
     { value: 'nvidia', name: 'NVIDIA NIM (Cloud)' },
-    { value: 'ollama', name: 'Ollama (Local)' }
+    { value: 'ollama', name: 'Ollama (Local)' },
+    { value: 'gemini', name: 'Google Gemini (Cloud)' }
 ];
 
 const newToolName = ref('');

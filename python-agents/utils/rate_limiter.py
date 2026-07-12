@@ -24,7 +24,7 @@ class RateLimiter:
         self.max_requests = int(os.getenv("LLM_MAX_REQUESTS", "15"))
         self.window_seconds = float(os.getenv("LLM_WINDOW_SECONDS", "60.0"))
         self.min_delay = float(os.getenv("LLM_MIN_DELAY", "2.0"))
-        self.rate_limit_cooldown = float(os.getenv("LLM_RATE_LIMIT_COOLDOWN", "15.0"))
+        self.rate_limit_cooldown = float(os.getenv("LLM_RATE_LIMIT_COOLDOWN", "300.0"))
         
         self.request_timestamps = []
         self.last_request_time = 0.0
@@ -60,6 +60,6 @@ class RateLimiter:
             self.last_request_time = now
 
     def handle_rate_limit_error(self, attempt: int):
-        cooldown = self.rate_limit_cooldown * (2 ** attempt)
+        cooldown = self.rate_limit_cooldown
         print(f"[RateLimiter] HTTP 429 Too Many Requests detected. Cool down activation: sleeping for {cooldown:.2f}s (Attempt {attempt})...", file=sys.stderr)
         time.sleep(cooldown)

@@ -27,6 +27,7 @@ Route::prefix('parent-agents')->group(function () {
 
 // Topics
 Route::post('topics/{id}/run', [TopicController::class, 'run']);
+Route::post('topics/{id}/chat', [TopicController::class, 'chat']);
 Route::apiResource('topics', TopicController::class);
 
 // Topic Agents

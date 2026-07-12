@@ -14,6 +14,7 @@ const form = useForm({
     nvidia_api_key: props.keys.nvidia_api_key || '',
     anthropic_api_key: props.keys.anthropic_api_key || '',
     openai_api_key: props.keys.openai_api_key || '',
+    gemini_api_key: props.keys.gemini_api_key || '',
 });
 
 const showSuccess = ref(false);
@@ -108,6 +109,23 @@ function submit() {
                             />
                             <p class="text-xs text-gray-400">
                                 Required for OpenAI cloud models (GPT-4o, GPT-4o-mini).
+                            </p>
+                        </div>
+
+                        <!-- Google Gemini API Key -->
+                        <div class="space-y-2">
+                            <label for="gemini" class="block text-xs font-bold text-gray-700 uppercase tracking-wider">
+                                Google Gemini API Key
+                            </label>
+                            <input
+                                id="gemini"
+                                type="password"
+                                v-model="form.gemini_api_key"
+                                placeholder="Enter Gemini API key"
+                                class="mt-1 block w-full rounded-lg border-gray-300 shadow-sm text-sm focus:border-indigo-500 focus:ring-indigo-500 font-mono"
+                            />
+                            <p class="text-xs text-gray-400">
+                                Required for Google Gemini models (gemini-1.5-pro, gemini-1.5-flash).
                             </p>
                         </div>
 

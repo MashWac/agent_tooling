@@ -85,6 +85,35 @@ class TopicController extends Controller
             'dispatched_count' => $dispatchedCount
         ]);
     }
+    public function chat(Request $request, $id)
+    {
+        $topic = Topic::findOrFail($id);
+        $topicAgent = $topic->topicAgent;
+        if (!$topicAgent) {
+            return response()->json(['message' => 'Topic agent not configured.'], 400);
+        }
+
+        $validated = $request->validate([
+            'message' => 'required|string',
+            'history' => 'array',
+        ]);
+
+        $pythonApiUrl = env('PYTHON_AGENT_API', 'http://localhost:8001');
+
+        try {
+            $response = \Illuminate\Support\Facades\Http::post("{$pythonApiUrl}/agent/topics/chat", [
+                'topic_agent_id' => $topicAgent->id,
+                'topic_id' => $topic->id,
+                'message' => $validated['message'],
+                'history' => $validated['history'] ?? []
+            ]);
+
+            return response()->json($response->json());
+        } catch (\Exception $e) {
+            \Illuminate\Support\Facades\Log::error("Could not communicate with Python Agent API: " . $e->getMessage());
+            return response()->json(['message' => 'Could not communicate with Topic Agent'], 500);
+        }
+    }
 
     public function destroy($id)
     {

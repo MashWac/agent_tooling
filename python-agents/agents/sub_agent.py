@@ -39,13 +39,14 @@ class SubAgent(BaseAgent):
                 if type(e).__name__ == "RateLimitError":
                     is_rate_limit = True
                 
+                if attempt == max_retries:
+                    raise RuntimeError(f"Failed to generate text using model '{self.model}' via provider '{self.provider}'. Details: {str(e)}")
+                
                 if is_rate_limit:
                     task_id = getattr(self, "current_task_id", "system")
                     self.log(task_id, f"Rate limit detected in worker. Cool down active. Retrying...")
                     RateLimiter().handle_rate_limit_error(attempt)
                 else:
-                    if attempt == max_retries:
-                        raise RuntimeError(f"Failed to generate text using model '{self.model}' via provider '{self.provider}'. Details: {str(e)}")
                     time.sleep(2 ** attempt)
 
     def _manage_and_truncate_context(self, messages: list) -> list:

@@ -67,7 +67,8 @@ const providers = [
     { value: 'openai', name: 'OpenAI (Cloud)' },
     { value: 'claude', name: 'Anthropic Claude (Cloud)' },
     { value: 'nvidia', name: 'NVIDIA NIM (Cloud)' },
-    { value: 'ollama', name: 'Ollama (Local)' }
+    { value: 'ollama', name: 'Ollama (Local)' },
+    { value: 'gemini', name: 'Google Gemini (Cloud)' }
 ];
 
 const modelsByProvider = {
@@ -92,6 +93,11 @@ const modelsByProvider = {
         { value: 'llama3', name: 'llama3 (Default)' },
         { value: 'mistral', name: 'mistral' },
         { value: 'codellama', name: 'codellama' },
+        { value: 'custom', name: 'Custom...' }
+    ],
+    gemini: [
+        { value: 'gemini-1.5-pro', name: 'Gemini 1.5 Pro' },
+        { value: 'gemini-1.5-flash', name: 'Gemini 1.5 Flash' },
         { value: 'custom', name: 'Custom...' }
     ]
 };
@@ -193,6 +199,34 @@ function formatDate(dateStr) {
         hour: '2-digit',
         minute: '2-digit'
     });
+}
+
+// Chat functionality
+const chatHistory = ref([]);
+const currentChatMessage = ref('');
+const isChatLoading = ref(false);
+
+async function sendChatMessage() {
+    if (!currentChatMessage.value.trim() || isChatLoading.value) return;
+    
+    const userMsg = currentChatMessage.value.trim();
+    chatHistory.value.push({ role: 'user', content: userMsg });
+    currentChatMessage.value = '';
+    isChatLoading.value = true;
+    
+    try {
+        const res = await axios.post(`/api/topics/${props.topic.id}/chat`, {
+            message: userMsg,
+            history: chatHistory.value.slice(0, -1)
+        });
+        
+        chatHistory.value.push({ role: 'agent', content: res.data.response });
+    } catch (err) {
+        console.error(err);
+        chatHistory.value.push({ role: 'agent', content: 'Error: Could not connect to Topic Agent.' });
+    } finally {
+        isChatLoading.value = false;
+    }
 }
 </script>
 
@@ -421,6 +455,47 @@ function formatDate(dateStr) {
                             <div v-else class="text-center py-4 text-xs text-gray-500">
                                 No session deltas have been recorded yet.
                             </div>
+                        </div>
+
+                        <!-- Chat Interface -->
+                        <div class="bg-white shadow-sm border border-gray-100 sm:rounded-xl p-6 flex flex-col h-[400px]">
+                            <h3 class="text-lg font-bold text-gray-900 mb-3 flex items-center gap-2">
+                                <span class="w-2 h-2 rounded-full bg-green-500"></span>
+                                Chat with Topic Agent
+                            </h3>
+                            
+                            <div class="flex-1 overflow-y-auto mb-4 space-y-3 pr-2">
+                                <div v-if="chatHistory.length === 0" class="text-center text-xs text-gray-500 my-4">
+                                    Send a message to start conversing with the Topic Agent.
+                                </div>
+                                <div v-for="(msg, index) in chatHistory" :key="index" :class="['flex flex-col', msg.role === 'user' ? 'items-end' : 'items-start']">
+                                    <span class="text-[10px] font-semibold text-gray-400 mb-1 px-1">{{ msg.role === 'user' ? 'You' : 'Topic Agent' }}</span>
+                                    <div :class="['text-sm p-3 rounded-xl max-w-[90%]', msg.role === 'user' ? 'bg-indigo-600 text-white' : 'bg-gray-100 text-gray-800 whitespace-pre-wrap']">
+                                        {{ msg.content }}
+                                    </div>
+                                </div>
+                                <div v-if="isChatLoading" class="flex flex-col items-start">
+                                    <span class="text-[10px] font-semibold text-gray-400 mb-1 px-1">Topic Agent</span>
+                                    <div class="text-sm p-3 rounded-xl bg-gray-100 text-gray-800">
+                                        <span class="animate-pulse">Typing...</span>
+                                    </div>
+                                </div>
+                            </div>
+                            
+                            <form @submit.prevent="sendChatMessage" class="mt-auto relative">
+                                <input
+                                    type="text"
+                                    v-model="currentChatMessage"
+                                    placeholder="Type a message..."
+                                    class="w-full pl-3 pr-12 py-2 border border-gray-300 rounded-lg text-sm focus:border-indigo-500 focus:ring-indigo-500"
+                                    :disabled="isChatLoading"
+                                />
+                                <button type="submit" :disabled="isChatLoading" class="absolute right-1.5 top-1.5 p-1 text-white bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 rounded-md shadow-sm transition">
+                                    <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor" class="w-4 h-4">
+                                        <path stroke-linecap="round" stroke-linejoin="round" d="M6 12L3.269 3.126A59.768 59.768 0 0121.485 12 59.77 59.77 0 013.27 20.876L5.999 12zm0 0h7.5" />
+                                    </svg>
+                                </button>
+                            </form>
                         </div>
                     </div>
                 </div>

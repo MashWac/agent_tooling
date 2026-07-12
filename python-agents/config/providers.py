@@ -22,6 +22,10 @@ def get_client(provider: str) -> OpenAI:
             "base_url": "https://api.anthropic.com/v1",
             "api_key": os.getenv("ANTHROPIC_API_KEY", ""),
         },
+        "gemini": {
+            "base_url": "https://generativelanguage.googleapis.com/v1beta/openai/",
+            "api_key": os.getenv("GEMINI_API_KEY", ""),
+        },
         "openai": {
             "base_url": "https://api.openai.com/v1",
             "api_key": os.getenv("OPENAI_API_KEY", ""),

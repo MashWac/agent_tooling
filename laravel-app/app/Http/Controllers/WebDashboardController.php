@@ -149,6 +149,7 @@ class WebDashboardController extends Controller
                 'nvidia_api_key' => env('NVIDIA_API_KEY', ''),
                 'anthropic_api_key' => env('ANTHROPIC_API_KEY', ''),
                 'openai_api_key' => env('OPENAI_API_KEY', ''),
+                'gemini_api_key' => env('GEMINI_API_KEY', ''),
             ]
         ]);
     }
@@ -159,12 +160,14 @@ class WebDashboardController extends Controller
             'nvidia_api_key' => 'nullable|string',
             'anthropic_api_key' => 'nullable|string',
             'openai_api_key' => 'nullable|string',
+            'gemini_api_key' => 'nullable|string',
         ]);
 
         $dataToUpdate = [
             'NVIDIA_API_KEY' => $validated['nvidia_api_key'] ?? '',
             'ANTHROPIC_API_KEY' => $validated['anthropic_api_key'] ?? '',
             'OPENAI_API_KEY' => $validated['openai_api_key'] ?? '',
+            'GEMINI_API_KEY' => $validated['gemini_api_key'] ?? '',
         ];
 
         // Update Laravel app .env
