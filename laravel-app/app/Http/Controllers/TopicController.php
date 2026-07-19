@@ -63,7 +63,8 @@ class TopicController extends Controller
         $dispatchedCount = 0;
         foreach ($pendingTasks as $task) {
             try {
-                \Illuminate\Support\Facades\Http::post("{$pythonApiUrl}/agent/topics/dispatch", [
+                \Illuminate\Support\Facades\Log::info("Dispatching task {$task->id} (Retry: {$task->retry_count}) to Python topic agent: {$pythonApiUrl}/agent/topics/dispatch");
+                $response = \Illuminate\Support\Facades\Http::post("{$pythonApiUrl}/agent/topics/dispatch", [
                     'topic_agent_id' => $topicAgent->id,
                     'topic_id' => $topic->id,
                     'task' => [
@@ -74,6 +75,7 @@ class TopicController extends Controller
                         'retry_count' => $task->retry_count,
                     ]
                 ]);
+                \Illuminate\Support\Facades\Log::info("Received response for task {$task->id} from Python topic agent. Status: " . $response->status());
                 $dispatchedCount++;
             } catch (\Exception $e) {
                 \Illuminate\Support\Facades\Log::warning("Could not dispatch task {$task->id} during swarm execution: " . $e->getMessage());
@@ -101,12 +103,14 @@ class TopicController extends Controller
         $pythonApiUrl = env('PYTHON_AGENT_API', 'http://localhost:8001');
 
         try {
+            \Illuminate\Support\Facades\Log::info("Dispatching chat request for topic {$topic->id} to Python agent: {$pythonApiUrl}/agent/topics/chat");
             $response = \Illuminate\Support\Facades\Http::post("{$pythonApiUrl}/agent/topics/chat", [
                 'topic_agent_id' => $topicAgent->id,
                 'topic_id' => $topic->id,
                 'message' => $validated['message'],
                 'history' => $validated['history'] ?? []
             ]);
+            \Illuminate\Support\Facades\Log::info("Received chat response for topic {$topic->id}. Status: " . $response->status());
 
             return response()->json($response->json());
         } catch (\Exception $e) {

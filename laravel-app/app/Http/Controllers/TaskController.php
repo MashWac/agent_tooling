@@ -163,7 +163,8 @@ class TaskController extends Controller
     {
         try {
             $pythonApiUrl = env('PYTHON_AGENT_API', 'http://localhost:8001');
-            \Illuminate\Support\Facades\Http::post("{$pythonApiUrl}/agent/tasks/dispatch", [
+            \Illuminate\Support\Facades\Log::info("Dispatching task {$task->id} (Retry: {$task->retry_count}) to Python sub agent: {$pythonApiUrl}/agent/tasks/dispatch");
+            $response = \Illuminate\Support\Facades\Http::post("{$pythonApiUrl}/agent/tasks/dispatch", [
                 'sub_agent_id' => $task->sub_agent_id,
                 'task' => [
                     'id' => $task->id,
@@ -176,6 +177,7 @@ class TaskController extends Controller
                     'checkpoint_data' => $task->checkpoint_data,
                 ]
             ]);
+            \Illuminate\Support\Facades\Log::info("Received response for task {$task->id} from Python sub agent. Status: " . $response->status());
         } catch (\Exception $e) {
             \Illuminate\Support\Facades\Log::warning("Could not dispatch task {$task->id} to sub agent: " . $e->getMessage());
         }
@@ -185,7 +187,8 @@ class TaskController extends Controller
     {
         try {
             $pythonApiUrl = env('PYTHON_AGENT_API', 'http://localhost:8001');
-            \Illuminate\Support\Facades\Http::post("{$pythonApiUrl}/agent/topics/dispatch", [
+            \Illuminate\Support\Facades\Log::info("Dispatching task {$task->id} (Retry: {$task->retry_count}) to Python topic agent: {$pythonApiUrl}/agent/topics/dispatch");
+            $response = \Illuminate\Support\Facades\Http::post("{$pythonApiUrl}/agent/topics/dispatch", [
                 'topic_agent_id' => $task->topic_agent_id,
                 'topic_id' => $task->topic_id,
                 'task' => [
@@ -199,6 +202,7 @@ class TaskController extends Controller
                     'checkpoint_data' => $task->checkpoint_data,
                 ]
             ]);
+            \Illuminate\Support\Facades\Log::info("Received response for task {$task->id} from Python topic agent. Status: " . $response->status());
         } catch (\Exception $e) {
             \Illuminate\Support\Facades\Log::warning("Could not dispatch task {$task->id} to python agents: " . $e->getMessage());
         }
