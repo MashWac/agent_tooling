@@ -1,5 +1,8 @@
 from fastapi import FastAPI
 from api.routes import parent, topics, tasks
+from utils.logger import setup_logging
+
+setup_logging()
 
 app = FastAPI(title="Antigravity Agent API")
 

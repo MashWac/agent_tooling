@@ -5,6 +5,9 @@ import os
 sys.path.append(os.path.dirname(os.path.abspath(__file__)))
 
 from communication.agent_bus import AgentBus
+from utils.logger import setup_logging
+
+setup_logging()
 
 task = {
     "id": "019ecc52-cf99-73c6-bfb9-be59aebf968f",

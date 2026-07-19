@@ -1,7 +1,10 @@
 from abc import ABC, abstractmethod
 from config.providers import get_client
 from config.settings import LARAVEL_API
+from utils.logger import setup_logging
 import httpx
+
+setup_logging()
 
 class BaseAgent(ABC):
     def __init__(self, agent_id: str, agent_type: str):
