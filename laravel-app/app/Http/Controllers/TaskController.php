@@ -71,7 +71,10 @@ class TaskController extends Controller
         $oldStatus = $task->status;
         $task->update($validated);
 
-        if ($task->status === 'pending' && $oldStatus !== 'pending') {
+        $isReset = $request->has('retry_count') && $request->input('retry_count') === 0 && 
+                   $request->has('checkpoint_index') && $request->input('checkpoint_index') === 0;
+
+        if (($task->status === 'pending' && $oldStatus !== 'pending') || ($task->status === 'pending' && $isReset)) {
             $task->logs()->delete();
             $task->testCases()->update([
                 'result' => 'pending',
