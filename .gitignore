@@ -1,0 +1,4 @@
+python-agents/venv/
+python-agents/logs/
+python-agents/__pycache__/
+python-agents/*/__pycache__/
