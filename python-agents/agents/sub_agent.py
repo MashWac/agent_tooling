@@ -268,7 +268,16 @@ Example Completion:
                     # Case 1: Completion
                     if json_block.get("status") == "complete":
                         final_summary = json_block.get("summary", response_text)
-                        self.log(task["id"], f"Worker declared completion: {final_summary[:300]}")
+                        if len(final_summary) > 300:
+                            import os, uuid
+                            log_dir = "/tmp/agent_logs"
+                            os.makedirs(log_dir, exist_ok=True)
+                            file_path = os.path.join(log_dir, f"completion_{task['id']}_{uuid.uuid4().hex[:6]}.txt")
+                            with open(file_path, "w") as f:
+                                f.write(final_summary)
+                            self.log(task["id"], f"Worker declared completion: Output too long, saved to {file_path}")
+                        else:
+                            self.log(task["id"], f"Worker declared completion: {final_summary}")
                         break
                         
                     # Case 2: Parallel Tool Calls
