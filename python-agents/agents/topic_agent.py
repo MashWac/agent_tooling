@@ -43,16 +43,24 @@ class TopicAgent(BaseAgent):
 
     def _parse_planning_decision(self, response: str, sub_agents: list) -> dict:
         cleaned = response.strip()
-        json_match = re.search(r"```json\s*(.*?)\s*```", cleaned, re.DOTALL)
+        json_match = re.search(r"```(?:json)?\s*(.*?)\s*```", cleaned, re.DOTALL)
         if json_match:
             try:
                 return json.loads(json_match.group(1).strip(), strict=False)
             except:
                 pass
+                
         try:
             return json.loads(cleaned, strict=False)
         except:
             pass
+            
+        bracket_match = re.search(r"(\{.*\})", cleaned, re.DOTALL)
+        if bracket_match:
+            try:
+                return json.loads(bracket_match.group(1).strip(), strict=False)
+            except:
+                pass
         
         # Fallback to single-step selection if json parsing fails
         match = re.search(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", cleaned)

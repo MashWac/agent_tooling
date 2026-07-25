@@ -250,19 +250,31 @@ Example Completion:
                 
                 # Try to extract a json block from the response
                 json_block = None
-                json_match = re.search(r"```json\s*(.*?)\s*```", response_text, re.DOTALL)
                 parse_error = ""
+                
+                # Method 1: Look for ```json ... ``` or just ``` ... ```
+                json_match = re.search(r"```(?:json)?\s*(.*?)\s*```", response_text, re.DOTALL)
                 if json_match:
                     try:
                         json_block = json.loads(json_match.group(1).strip(), strict=False)
                     except Exception as e:
-                        parse_error = f"JSON code block parse error: {str(e)}"
-                else:
+                        parse_error = f"Code block parse error: {str(e)}"
+                
+                # Method 2: Try parsing entire response
+                if not json_block:
                     try:
-                        # Try parsing entire response
                         json_block = json.loads(response_text.strip(), strict=False)
                     except Exception as e:
-                        parse_error = f"Whole response JSON parse error: {str(e)}"
+                        parse_error = f"Whole response parse error: {str(e)}"
+                        
+                # Method 3: Fallback, try extracting from the first { to the last }
+                if not json_block:
+                    bracket_match = re.search(r"(\{.*\})", response_text, re.DOTALL)
+                    if bracket_match:
+                        try:
+                            json_block = json.loads(bracket_match.group(1).strip(), strict=False)
+                        except Exception as e:
+                            parse_error = f"Bracket extraction parse error: {str(e)}"
                 
                 if json_block and isinstance(json_block, dict):
                     # Case 1: Completion
