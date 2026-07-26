@@ -21,6 +21,9 @@ class TopicController extends Controller
         ]);
 
         $topic = Topic::create($validated);
+        
+        $this->ensureDirectoryPermissions($topic->directory_path);
+
         return response()->json($topic, 201);
     }
 
@@ -42,6 +45,9 @@ class TopicController extends Controller
         ]);
 
         $topic->update($validated);
+        
+        $this->ensureDirectoryPermissions($topic->directory_path);
+
         return response()->json($topic);
     }
 

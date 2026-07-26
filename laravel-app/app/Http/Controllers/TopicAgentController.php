@@ -28,6 +28,13 @@ class TopicAgentController extends Controller
 
         $validated['topic_id'] = $topic_id;
         $agent = TopicAgent::create($validated);
+        
+        // Ensure directory has correct permissions when an agent is added
+        $topic = \App\Models\Topic::find($topic_id);
+        if ($topic) {
+            $this->ensureDirectoryPermissions($topic->directory_path);
+        }
+
         return response()->json($agent, 201);
     }
 

@@ -31,6 +31,13 @@ class SubAgentController extends Controller
 
         $validated['topic_agent_id'] = $topicAgent->id;
         $subAgent = SubAgent::create($validated);
+        
+        // Ensure directory has correct permissions when a sub-agent is added
+        $topic = \App\Models\Topic::find($topic_id);
+        if ($topic) {
+            $this->ensureDirectoryPermissions($topic->directory_path);
+        }
+
         return response()->json($subAgent, 201);
     }
 
